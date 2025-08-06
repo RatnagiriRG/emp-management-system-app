@@ -1,0 +1,229 @@
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:provider/provider.dart';
+
+import '../view_models/auth_view_model.dart';
+import '../views/auth/login_screen.dart';
+import '../views/auth/register_screen.dart';
+import '../views/employees/employee_list_screen.dart';
+import '../views/employees/employee_detail_screen.dart';
+import '../views/employees/employee_form_screen.dart';
+import '../views/employees/dashboard_screen.dart';
+
+class AppRouter {
+  static final GlobalKey<NavigatorState> _rootNavigatorKey =
+      GlobalKey<NavigatorState>();
+  static final GlobalKey<NavigatorState> _shellNavigatorKey =
+      GlobalKey<NavigatorState>();
+
+  static GoRouter createRouter() {
+    return GoRouter(
+      navigatorKey: _rootNavigatorKey,
+      initialLocation: '/login',
+      routes: [
+        // Auth routes
+        GoRoute(
+          path: '/login',
+          name: 'login',
+          builder: (context, state) => const LoginScreen(),
+        ),
+        GoRoute(
+          path: '/register',
+          name: 'register',
+          builder: (context, state) => const RegisterScreen(),
+        ),
+
+        // Main app routes
+        ShellRoute(
+          navigatorKey: _shellNavigatorKey,
+          builder: (context, state, child) {
+            return MainLayout(child: child);
+          },
+          routes: [
+            GoRoute(
+              path: '/dashboard',
+              name: 'dashboard',
+              builder: (context, state) => const DashboardScreen(),
+            ),
+            GoRoute(
+              path: '/employees',
+              name: 'employees',
+              builder: (context, state) => const EmployeeListScreen(),
+              routes: [
+                GoRoute(
+                  path: '/add',
+                  name: 'add-employee',
+                  builder: (context, state) => const EmployeeFormScreen(),
+                ),
+                GoRoute(
+                  path: '/:id',
+                  name: 'employee-detail',
+                  builder: (context, state) {
+                    final id = state.pathParameters['id']!;
+                    return EmployeeDetailScreen(employeeId: id);
+                  },
+                ),
+                GoRoute(
+                  path: '/:id/edit',
+                  name: 'edit-employee',
+                  builder: (context, state) {
+                    final id = state.pathParameters['id']!;
+                    return EmployeeFormScreen(employeeId: id);
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+      redirect: (context, state) {
+        final authViewModel = context.read<AuthViewModel>();
+        final isAuthenticated = authViewModel.isAuthenticated;
+        final isOnAuthPage =
+            state.fullPath == '/login' || state.fullPath == '/register';
+
+        // If not authenticated and not on login/register page, redirect to login
+        if (!isAuthenticated && !isOnAuthPage) {
+          return '/login';
+        }
+
+        // If authenticated and on login page, redirect to dashboard
+        if (isAuthenticated && isOnAuthPage) {
+          return '/dashboard';
+        }
+
+        return null; // No redirect needed
+      },
+    );
+  }
+}
+
+class MainLayout extends StatelessWidget {
+  final Widget child;
+
+  const MainLayout({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Employee Management'),
+        backgroundColor: Theme.of(context).colorScheme.inversePrimary,
+        actions: [
+          Consumer<AuthViewModel>(
+            builder: (context, authViewModel, _) {
+              final user = authViewModel.currentUser;
+              return PopupMenuButton<String>(
+                icon: CircleAvatar(
+                  child: Text(
+                    user?.firstName.substring(0, 1).toUpperCase() ?? 'U',
+                  ),
+                ),
+                onSelected: (value) async {
+                  switch (value) {
+                    case 'profile':
+                      // Navigate to profile
+                      break;
+                    case 'logout':
+                      await authViewModel.logout();
+                      if (context.mounted) {
+                        context.go('/login');
+                      }
+                      break;
+                  }
+                },
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: 'profile',
+                    child: ListTile(
+                      leading: const Icon(Icons.person),
+                      title: Text(user?.fullName ?? 'User'),
+                      subtitle: Text(user?.role.toUpperCase() ?? ''),
+                    ),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'logout',
+                    child: ListTile(
+                      leading: Icon(Icons.logout),
+                      title: Text('Logout'),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+      drawer: const AppDrawer(),
+      body: child,
+    );
+  }
+}
+
+class AppDrawer extends StatelessWidget {
+  const AppDrawer({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Drawer(
+      child: Consumer<AuthViewModel>(
+        builder: (context, authViewModel, _) {
+          final user = authViewModel.currentUser;
+
+          return ListView(
+            padding: EdgeInsets.zero,
+            children: [
+              UserAccountsDrawerHeader(
+                accountName: Text(user?.fullName ?? 'User'),
+                accountEmail: Text(user?.email ?? ''),
+                currentAccountPicture: CircleAvatar(
+                  child: Text(
+                    user?.firstName.substring(0, 1).toUpperCase() ?? 'U',
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.dashboard),
+                title: const Text('Dashboard'),
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go('/dashboard');
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.people),
+                title: const Text('Employees'),
+                onTap: () {
+                  Navigator.pop(context);
+                  context.go('/employees');
+                },
+              ),
+              if (user?.canManageEmployees == true)
+                ListTile(
+                  leading: const Icon(Icons.person_add),
+                  title: const Text('Add Employee'),
+                  onTap: () {
+                    Navigator.pop(context);
+                    context.go('/employees/add');
+                  },
+                ),
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.logout),
+                title: const Text('Logout'),
+                onTap: () async {
+                  Navigator.pop(context);
+                  await authViewModel.logout();
+                  if (context.mounted) {
+                    context.go('/login');
+                  }
+                },
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
